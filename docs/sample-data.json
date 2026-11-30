@@ -1,0 +1,21 @@
+{
+  "_keterangan": "Ekspor dari sistem lama (SIMPAD v2) untuk data pengembangan. Timestamp dalam UTC.",
+  "tagihan": [
+    { "kode_bayar": "3171000000000001", "nop": "317101000100100010", "npwpd": "P0000001", "nama_wp": "Budi Santoso", "tahun_pajak": 2025, "pokok": 1000000, "jatuh_tempo": "2025-08-31", "status": "BELUM_BAYAR" },
+    { "kode_bayar": "3171000000000002", "nop": "317101000100100020", "npwpd": "P0000001", "nama_wp": "Budi Santoso", "tahun_pajak": 2025, "pokok": 12500000, "jatuh_tempo": "2025-08-31", "status": "BELUM_BAYAR" },
+    { "kode_bayar": "3171000000000003", "nop": "317402000200200030", "npwpd": "P0000002", "nama_wp": "Siti Aminah", "tahun_pajak": 2025, "pokok": 1234567, "jatuh_tempo": "2025-08-31", "status": "BELUM_BAYAR" },
+    { "kode_bayar": "3171000000000004", "nop": "317402000200200040", "npwpd": "P0000003", "nama_wp": "CV Maju Jaya", "tahun_pajak": 2025, "pokok": 85000, "jatuh_tempo": "2025-08-31", "status": "BELUM_BAYAR" },
+    { "kode_bayar": "3171000000000005", "nop": "317505000300300050", "npwpd": "P0000004", "nama_wp": "PT Sentosa Abadi", "tahun_pajak": 2024, "pokok": 4200000, "jatuh_tempo": "2024-08-31", "status": "BELUM_BAYAR" },
+    { "kode_bayar": "3171000000000006", "nop": "317505000300300060", "npwpd": "P0000005", "nama_wp": "Rahmat Hidayat", "tahun_pajak": 2025, "pokok": 750000, "jatuh_tempo": "2025-08-31", "status": "LUNAS" }
+  ],
+  "program_insentif": [
+    { "kode": "PBB10", "nama": "Diskon 10% Bayar Sebelum Jatuh Tempo", "jenis": "PERSEN", "nilai": 10, "maks_potongan": null, "min_pokok": 100000, "kuota": 50000, "berlaku_mulai": "2025-07-01", "berlaku_sampai": "2025-08-31" },
+    { "kode": "MERDEKA80", "nama": "Potongan Rp80.000 HUT RI", "jenis": "NOMINAL", "nilai": 80000, "maks_potongan": null, "min_pokok": 500000, "kuota": 1000, "berlaku_mulai": "2025-08-01", "berlaku_sampai": "2025-08-17" },
+    { "kode": "UMKM5", "nama": "Insentif 5% WP UMKM", "jenis": "PERSEN", "nilai": 5, "maks_potongan": 250000, "min_pokok": 0, "kuota": 10, "berlaku_mulai": "2025-07-01", "berlaku_sampai": "2025-12-31" }
+  ],
+  "riwayat_pembayaran_2024": [
+    { "ntpd": "NTPD2408300000101", "kode_bayar": "3171000000009001", "npwpd": "P0000001", "kode_insentif": "PBB2024", "pokok": 980000, "potongan": 98000, "dibayar_pada": "2024-08-30T03:12:44Z" },
+    { "ntpd": "NTPD2408310000877", "kode_bayar": "3171000000009002", "npwpd": "P0000001", "kode_insentif": "PBB2024", "pokok": 11800000, "potongan": 1180000, "dibayar_pada": "2024-08-31T16:41:09Z" },
+    { "ntpd": "NTPD2408310000902", "kode_bayar": "3171000000009003", "npwpd": "P0000002", "kode_insentif": "PBB2024", "pokok": 1200000, "potongan": 120000, "dibayar_pada": "2024-08-31T17:20:31Z" }
+  ]
+}

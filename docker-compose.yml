@@ -1,0 +1,12 @@
+# Local PostgreSQL for development and tests.
+services:
+  db:
+    image: docker.io/library/postgres:17-alpine
+    environment:
+      POSTGRES_USER: ebayar
+      POSTGRES_PASSWORD: ebayar-dev
+      POSTGRES_DB: ebayar
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ./migrations:/docker-entrypoint-initdb.d:ro
