@@ -26,6 +26,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 060ab9c | test(pembayaran): uji ntpd tetap unik melewati urutan 7 digit | D6 |
 | 46c25fd | chore(db): lengkapi seed dengan pembayaran dan idempotency_key | D12 |
 | 62a67ea | chore(db): tambah seed kasus uji untuk berbagai kondisi data | D13 |
+| 5655959 | test(httpx): uji pemetaan status error, replay response, dan DecodeJSON | D11 |
 
 ## Template
 
@@ -160,3 +161,22 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
   - Kasus jatuh tempo dan masa berlaku mengacu ke tanggal 2026-12-02 (WIB); pada tanggal lain sebagian hasil berubah (mis. `KSHARIINI`, tagihan `103`/`104`).
   - Kasus `KSKUOTA3` (kuota 3 untuk 5 WP), serta tagihan `117` dan `118` (satu WP, dua tagihan), dipakai untuk uji bayar serentak. Ini mengubah data begitu dijalankan, jadi ulangi `make db-down && make db-up`, `make seed`, `make seed-kasus` sebelum mencoba lagi.
   - Hasil `POST /insentif/validasi` untuk semua kasus sudah dicoba lewat `curl` dan sesuai harapan. Contoh: 102 dengan `KSPERSEN50` dipotong Rp500.000, 105 terkena denda 24% (Rp480.000), 119 dibulatkan ke 33.333.
+- **Contoh kasus untuk dicoba** (setelah `make seed && make seed-kasus`, tanggal uji 2026-12-02). Semuanya `POST /insentif/validasi` dengan `kode_bayar` dan `kode_insentif` berikut:
+
+| Tagihan | Program | Hasil yang diharapkan |
+| --- | --- | --- |
+| `...101` (pokok 50.000) | `KSNOMINAL` | potongan 50.000 (dibatasi pokok), total 0 |
+| `...102` (pokok 10.000.000) | `KSPERSEN50` | potongan 500.000 (batas Peraturan) |
+| `...102` | `KSMAKSKECIL` | potongan 20.000 (`maks_potongan` lebih kecil) |
+| `...103` (jatuh tempo hari ini) | `KSPERSEN10` | denda 0 |
+| `...104` (telat 1 hari) | `KSPERSEN10` | denda 10.000 |
+| `...105` (telat lebih dari 24 bulan) | `KSPERSEN10` | denda 480.000 (maksimal 24%) |
+| `...106` | `KSPERSEN10` | 409 `INSENTIF_SUDAH_DIPAKAI` |
+| `...107` | `KSPERSEN10` | 409 `TAGIHAN_SUDAH_LUNAS` |
+| `...108` (pokok 500.000) | `KSMINPOKOK` | 200, potongan 50.000 |
+| `...109` (pokok 499.999) | `KSMINPOKOK` | 422 `POKOK_DI_BAWAH_MINIMUM` |
+| `...111` | `KSKUOTA1` | 409 `KUOTA_HABIS` |
+| `...119` (pokok 333.335) | `KSPERSEN10` | potongan 33.333 (dibulatkan ke bawah) |
+| `...101` | `KSBELUM` / `KSEXPIRED` | 422 `INSENTIF_BELUM_BERLAKU` / `INSENTIF_KEDALUWARSA` |
+
+- **Uji bayar serentak (sudah dicoba):** lima WP (`...112`-`116`) membayar bersamaan dengan `KSKUOTA3` menghasilkan tepat 3 respons 201 dan 2 respons 409 `KUOTA_HABIS`, dan tabel `pembayaran` berisi 3 baris untuk program itu.
