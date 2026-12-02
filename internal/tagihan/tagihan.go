@@ -34,6 +34,7 @@ type Tagihan struct {
 var (
 	ErrKodeBayarTidakValid = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Kode bayar harus 16 digit angka")
 	ErrTidakDitemukan      = apperr.New(apperr.NotFound, "TAGIHAN_TIDAK_DITEMUKAN", "Tagihan tidak ditemukan")
+	ErrSudahLunas          = apperr.New(apperr.Conflict, "TAGIHAN_SUDAH_LUNAS", "Tagihan sudah dibayar")
 )
 
 var kodeBayarPattern = regexp.MustCompile(`^[0-9]{16}$`)
@@ -41,4 +42,13 @@ var kodeBayarPattern = regexp.MustCompile(`^[0-9]{16}$`)
 // ValidKodeBayar reports whether kode has the kode bayar format (16 digits).
 func ValidKodeBayar(kode string) bool {
 	return kodeBayarPattern.MatchString(kode)
+}
+
+// CekBisaDibayar returns ErrSudahLunas when the bill has already been paid.
+// A bill can be paid only once (docs/requirements.md §3).
+func (t Tagihan) CekBisaDibayar() error {
+	if t.Status == StatusLunas {
+		return ErrSudahLunas
+	}
+	return nil
 }
