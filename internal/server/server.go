@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"ebayar/internal/insentif"
+	"ebayar/internal/pembayaran"
 	"ebayar/internal/platform/clock"
 	"ebayar/internal/platform/httpx"
 	"ebayar/internal/tagihan"
@@ -24,7 +25,9 @@ func New(db *pgxpool.Pool, clk clock.Clock) http.Handler {
 
 	tagihanRepo := tagihan.NewRepository(db)
 	tagihan.NewHandler(tagihanRepo, clk).Register(mux)
-	insentif.NewHandler(insentif.NewRepository(db), tagihanRepo, clk).Register(mux)
+	insentifRepo := insentif.NewRepository(db)
+	insentif.NewHandler(insentifRepo, tagihanRepo, clk).Register(mux)
+	pembayaran.NewHandler(pembayaran.NewRepository(db, tagihanRepo, insentifRepo), clk).Register(mux)
 
 	return mux
 }
