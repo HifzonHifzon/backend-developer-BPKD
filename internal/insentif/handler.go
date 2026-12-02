@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"ebayar/internal/platform/apperr"
 	"ebayar/internal/platform/clock"
 	"ebayar/internal/platform/httpx"
@@ -104,20 +106,38 @@ func (h *Handler) validasi(w http.ResponseWriter, r *http.Request) {
 // hitung runs the checks in the order fixed by docs/requirements.md §7
 // (tagihan, status lunas, insentif, then Program.Evaluasi) without changing
 // any data.
+//
+// Penjelasan: tagihan, program, dan pemakaian dibaca lewat tiga query. Bila
+// ketiganya berjalan sebagai query terpisah, sebuah pembayaran yang commit di
+// antaranya membuat hasilnya gabungan dua keadaan berbeda (mis. tagihan
+// terbaca BELUM_BAYAR tetapi pemakaian insentif sudah terisi oleh pembayaran
+// tagihan itu sendiri, sehingga muncul INSENTIF_SUDAH_DIPAKAI yang tidak masuk
+// akal). Transaksi REPEATABLE READ read-only memberi satu snapshot untuk
+// ketiganya dan menjamin endpoint ini tidak bisa menulis apa pun, sesuai
+// requirements §5.
+//
+// Author : hifzon
+// Email  : hifzon746@gmail.com
 func (h *Handler) hitung(r *http.Request, req validasiRequest) (Perhitungan, error) {
 	ctx := r.Context()
-	t, err := h.tagihan.GetByKodeBayar(ctx, req.KodeBayar)
+	tx, err := h.repo.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return Perhitungan{}, fmt.Errorf("begin validasi insentif: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	t, err := h.tagihan.GetByKodeBayarTx(ctx, tx, req.KodeBayar)
 	if err != nil {
 		return Perhitungan{}, err
 	}
 	if err := t.CekBisaDibayar(); err != nil {
 		return Perhitungan{}, err
 	}
-	p, err := h.repo.GetByKode(ctx, req.KodeInsentif)
+	p, err := h.repo.GetByKodeTx(ctx, tx, req.KodeInsentif)
 	if err != nil {
 		return Perhitungan{}, err
 	}
-	sudahDipakai, terpakai, err := Pemakaian(ctx, h.repo.db, p.Kode, t.NPWPD)
+	sudahDipakai, terpakai, err := Pemakaian(ctx, tx, p.Kode, t.NPWPD)
 	if err != nil {
 		return Perhitungan{}, err
 	}

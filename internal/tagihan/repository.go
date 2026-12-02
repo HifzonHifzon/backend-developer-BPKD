@@ -30,6 +30,12 @@ func (r *Repository) GetByKodeBayar(ctx context.Context, kodeBayar string) (Tagi
 	return get(ctx, r.db, kodeBayar, "")
 }
 
+// GetByKodeBayarTx is GetByKodeBayar inside tx, so the read belongs to the
+// transaction's snapshot.
+func (r *Repository) GetByKodeBayarTx(ctx context.Context, tx pgx.Tx, kodeBayar string) (Tagihan, error) {
+	return get(ctx, tx, kodeBayar, "")
+}
+
 // LockByKodeBayar loads one bill inside tx and locks its row (FOR UPDATE)
 // until tx ends, so two payments of the same bill cannot run side by side.
 // It returns ErrTidakDitemukan when the bill does not exist.

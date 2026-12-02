@@ -30,6 +30,12 @@ func (r *Repository) GetByKode(ctx context.Context, kode string) (Program, error
 	return getProgram(ctx, r.db, kode, "")
 }
 
+// GetByKodeTx is GetByKode inside tx, so the read belongs to the transaction's
+// snapshot.
+func (r *Repository) GetByKodeTx(ctx context.Context, tx pgx.Tx, kode string) (Program, error) {
+	return getProgram(ctx, tx, kode, "")
+}
+
 // LockByKode loads one program inside tx and locks its row (FOR UPDATE) until
 // tx ends. Every payment that uses the program takes this lock first, which
 // serializes the quota and one-use-per-WP checks. It returns
