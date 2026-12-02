@@ -33,10 +33,34 @@ type Program struct {
 // Business errors of this package.
 var (
 	ErrTidakDitemukan = apperr.New(apperr.NotFound, "INSENTIF_TIDAK_DITEMUKAN", "Kode insentif tidak ditemukan")
+	ErrBelumBerlaku   = apperr.New(apperr.Unprocessable, "INSENTIF_BELUM_BERLAKU", "Program insentif belum berlaku")
+	ErrKedaluwarsa    = apperr.New(apperr.Unprocessable, "INSENTIF_KEDALUWARSA", "Program insentif sudah berakhir")
 )
 
+// CekBerlaku returns ErrBelumBerlaku or ErrKedaluwarsa when tanggal (a WIB
+// calendar date) is outside the program period, nil otherwise.
+//
+// Penjelasan: requirements §4 menyebut program berlaku "sampai dengan"
+// berlaku_sampai, jadi hari terakhir masih sah. Versi awal Aktif memakai
+// Before(BerlakuSampai) sehingga hari terakhir salah dianggap kedaluwarsa,
+// padahal di hari itulah lalu lintas pembayaran paling padat.
+//
+// Author : hifzon
+// Email  : hifzon746@gmail.com
+func (p Program) CekBerlaku(tanggal time.Time) error {
+	switch {
+	case tanggal.Before(p.BerlakuMulai):
+		return ErrBelumBerlaku
+	case tanggal.After(p.BerlakuSampai):
+		return ErrKedaluwarsa
+	default:
+		return nil
+	}
+}
+
 // Aktif reports whether the program can be used on tanggal, a WIB calendar
-// date (see clock.TanggalWIB).
+// date (see clock.TanggalWIB). Both BerlakuMulai and BerlakuSampai are
+// inclusive.
 func (p Program) Aktif(tanggal time.Time) bool {
-	return !tanggal.Before(p.BerlakuMulai) && tanggal.Before(p.BerlakuSampai)
+	return p.CekBerlaku(tanggal) == nil
 }
