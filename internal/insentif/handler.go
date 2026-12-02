@@ -1,0 +1,111 @@
+package insentif
+
+import (
+	"fmt"
+	"net/http"
+	"regexp"
+
+	"ebayar/internal/platform/apperr"
+	"ebayar/internal/platform/clock"
+	"ebayar/internal/platform/httpx"
+	"ebayar/internal/tagihan"
+)
+
+// Handler serves the /insentif endpoints.
+type Handler struct {
+	repo    *Repository
+	tagihan *tagihan.Repository
+	clock   clock.Clock
+}
+
+// NewHandler creates a Handler.
+func NewHandler(repo *Repository, tagihanRepo *tagihan.Repository, clk clock.Clock) *Handler {
+	return &Handler{repo: repo, tagihan: tagihanRepo, clock: clk}
+}
+
+// Register adds the handler's routes to mux.
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /insentif/validasi", h.validasi)
+}
+
+var kodeInsentifPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+
+// ValidKodeInsentif reports whether kode has the incentive code format.
+func ValidKodeInsentif(kode string) bool {
+	return kodeInsentifPattern.MatchString(kode)
+}
+
+// ErrKodeInsentifTidakValid is returned for a missing or malformed code.
+var ErrKodeInsentifTidakValid = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Kode insentif wajib diisi (huruf, angka, '-' atau '_', maksimal 32 karakter)")
+
+type validasiRequest struct {
+	KodeBayar    string `json:"kode_bayar"`
+	KodeInsentif string `json:"kode_insentif"`
+}
+
+// validasiResponse is the JSON body of POST /insentif/validasi.
+type validasiResponse struct {
+	KodeBayar    string `json:"kode_bayar"`
+	KodeInsentif string `json:"kode_insentif"`
+	Pokok        int64  `json:"pokok"`
+	Potongan     int64  `json:"potongan"`
+	Denda        int64  `json:"denda"`
+	TotalBayar   int64  `json:"total_bayar"`
+}
+
+func (h *Handler) validasi(w http.ResponseWriter, r *http.Request) {
+	var req validasiRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if !tagihan.ValidKodeBayar(req.KodeBayar) {
+		httpx.WriteError(w, tagihan.ErrKodeBayarTidakValid)
+		return
+	}
+	if !ValidKodeInsentif(req.KodeInsentif) {
+		httpx.WriteError(w, ErrKodeInsentifTidakValid)
+		return
+	}
+
+	hasil, err := h.hitung(r, req)
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, validasiResponse{
+		KodeBayar:    req.KodeBayar,
+		KodeInsentif: req.KodeInsentif,
+		Pokok:        hasil.Pokok,
+		Potongan:     hasil.Potongan,
+		Denda:        hasil.Denda,
+		TotalBayar:   hasil.TotalBayar,
+	})
+}
+
+// hitung runs the checks in the order fixed by docs/requirements.md §7
+// (tagihan, status lunas, insentif, then Program.Evaluasi) without changing
+// any data.
+func (h *Handler) hitung(r *http.Request, req validasiRequest) (Perhitungan, error) {
+	ctx := r.Context()
+	t, err := h.tagihan.GetByKodeBayar(ctx, req.KodeBayar)
+	if err != nil {
+		return Perhitungan{}, err
+	}
+	if err := t.CekBisaDibayar(); err != nil {
+		return Perhitungan{}, err
+	}
+	p, err := h.repo.GetByKode(ctx, req.KodeInsentif)
+	if err != nil {
+		return Perhitungan{}, err
+	}
+	sudahDipakai, terpakai, err := Pemakaian(ctx, h.repo.db, p.Kode, t.NPWPD)
+	if err != nil {
+		return Perhitungan{}, err
+	}
+	hasil, err := Hitung(t, &p, clock.TanggalWIB(h.clock.Now()), sudahDipakai, terpakai)
+	if err != nil {
+		return Perhitungan{}, fmt.Errorf("validasi insentif %s untuk %s: %w", p.Kode, t.KodeBayar, err)
+	}
+	return hasil, nil
+}
