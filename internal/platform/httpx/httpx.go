@@ -38,6 +38,16 @@ func WriteJSON(w http.ResponseWriter, status int, v any) {
 	}
 }
 
+// WriteRawJSON writes body, which must already be valid JSON, with the given
+// status. Use it to replay a stored response byte for byte.
+func WriteRawJSON(w http.ResponseWriter, status int, body []byte) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if _, err := w.Write(append(body[:len(body):len(body)], '\n')); err != nil {
+		slog.Error("write raw json response", "err", err)
+	}
+}
+
 // WriteError writes err in the standard error format. Business errors keep
 // their code; anything else is logged and hidden behind INTERNAL_ERROR.
 func WriteError(w http.ResponseWriter, err error) {
