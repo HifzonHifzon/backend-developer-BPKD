@@ -9,11 +9,12 @@ import (
 
 // Business errors of this package.
 var (
-	ErrIdempotencyKeyWajib    = apperr.New(apperr.Invalid, "IDEMPOTENCY_KEY_WAJIB", "Header Idempotency-Key wajib diisi (1-64 karakter: huruf, angka, '-' atau '_')")
-	ErrIdempotencyKeyDipakai  = apperr.New(apperr.Unprocessable, "IDEMPOTENCY_KEY_DIPAKAI", "Idempotency-Key sudah dipakai untuk permintaan yang berbeda")
-	ErrJumlahTidakSesuai      = apperr.New(apperr.Unprocessable, "JUMLAH_TIDAK_SESUAI", "Jumlah bayar tidak sesuai dengan total yang harus dibayar")
-	ErrJumlahBayarTidakValid  = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Jumlah bayar wajib diisi dan tidak boleh negatif")
-	ErrKodeInsentifTidakValid = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Kode insentif harus berupa huruf, angka, '-' atau '_' (maksimal 32 karakter)")
+	ErrIdempotencyKeyWajib   = apperr.New(apperr.Invalid, "IDEMPOTENCY_KEY_WAJIB", "Header Idempotency-Key wajib diisi (1-64 karakter: huruf, angka, '-' atau '_')")
+	ErrIdempotencyKeyDipakai = apperr.New(apperr.Unprocessable, "IDEMPOTENCY_KEY_DIPAKAI", "Idempotency-Key sudah dipakai untuk permintaan yang berbeda")
+	ErrJumlahTidakSesuai     = apperr.New(apperr.Unprocessable, "JUMLAH_TIDAK_SESUAI", "Jumlah bayar tidak sesuai dengan total yang harus dibayar")
+	ErrJumlahBayarWajib      = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Field 'jumlah_bayar' wajib diisi")
+	ErrJumlahBayarNegatif    = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Field 'jumlah_bayar' tidak boleh negatif")
+	ErrKodeInsentifKosong    = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Field 'kode_insentif' tidak boleh kosong; hilangkan field ini bila tidak memakai insentif")
 )
 
 var idempotencyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)

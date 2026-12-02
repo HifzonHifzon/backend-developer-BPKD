@@ -35,8 +35,13 @@ func ValidKodeInsentif(kode string) bool {
 	return kodeInsentifPattern.MatchString(kode)
 }
 
-// ErrKodeInsentifTidakValid is returned for a missing or malformed code.
-var ErrKodeInsentifTidakValid = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Kode insentif wajib diisi (huruf, angka, '-' atau '_', maksimal 32 karakter)")
+// Validation errors for the incentive code. Both are VALIDASI_GAGAL (400); the
+// message tells the caller whether the field is missing or malformed.
+var (
+	ErrKodeInsentifWajib      = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Field 'kode_insentif' wajib diisi")
+	ErrKodeInsentifTidakValid = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Field 'kode_insentif' hanya boleh berisi huruf, angka, '-' atau '_' (maksimal 32 karakter)")
+	errKodeBayarWajib         = apperr.New(apperr.Invalid, "VALIDASI_GAGAL", "Field 'kode_bayar' wajib diisi")
+)
 
 type validasiRequest struct {
 	KodeBayar    string `json:"kode_bayar"`
@@ -59,8 +64,16 @@ func (h *Handler) validasi(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	if req.KodeBayar == "" {
+		httpx.WriteError(w, errKodeBayarWajib)
+		return
+	}
 	if !tagihan.ValidKodeBayar(req.KodeBayar) {
 		httpx.WriteError(w, tagihan.ErrKodeBayarTidakValid)
+		return
+	}
+	if req.KodeInsentif == "" {
+		httpx.WriteError(w, ErrKodeInsentifWajib)
 		return
 	}
 	if !ValidKodeInsentif(req.KodeInsentif) {

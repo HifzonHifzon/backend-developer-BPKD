@@ -46,13 +46,23 @@ func (h *Handler) bayar(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
-	if body.JumlahBayar == nil || *body.JumlahBayar < 0 {
-		httpx.WriteError(w, ErrJumlahBayarTidakValid)
+	if body.JumlahBayar == nil {
+		httpx.WriteError(w, ErrJumlahBayarWajib)
 		return
 	}
-	if body.KodeInsentif != nil && !insentif.ValidKodeInsentif(*body.KodeInsentif) {
-		httpx.WriteError(w, ErrKodeInsentifTidakValid)
+	if *body.JumlahBayar < 0 {
+		httpx.WriteError(w, ErrJumlahBayarNegatif)
 		return
+	}
+	if body.KodeInsentif != nil {
+		switch {
+		case *body.KodeInsentif == "":
+			httpx.WriteError(w, ErrKodeInsentifKosong)
+			return
+		case !insentif.ValidKodeInsentif(*body.KodeInsentif):
+			httpx.WriteError(w, insentif.ErrKodeInsentifTidakValid)
+			return
+		}
 	}
 
 	hasil, err := h.repo.Bayar(r.Context(), h.clock, Permintaan{
