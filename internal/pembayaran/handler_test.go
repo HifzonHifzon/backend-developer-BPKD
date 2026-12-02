@@ -326,3 +326,10 @@ func TestBayarNTPDStaysUniqueBeyondSevenDigitSequence(t *testing.T) {
 		t.Fatalf("ntpd values = %v, want the 7-digit limit followed by an 8-digit number", seen)
 	}
 }
+
+func mustJSON(t *testing.T, data []byte, dst any) {
+	t.Helper()
+	if err := json.Unmarshal(data, dst); err != nil {
+		t.Fatalf("decode %q: %v", data, err)
+	}
+}
