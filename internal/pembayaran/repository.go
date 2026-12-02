@@ -32,7 +32,55 @@ func NewRepository(db *pgxpool.Pool, tagihanRepo *tagihan.Repository, insentifRe
 	return &Repository{db: db, tagihan: tagihanRepo, insentif: insentifRepo}
 }
 
-// Bayar records one payment and returns its stored outcome. A replay of an
+// Transaction limits and retry policy of Bayar.
+const (
+	// maxPercobaan is how many times Bayar runs the whole transaction when
+	// PostgreSQL aborts it with a deadlock or serialization failure.
+	maxPercobaan = 3
+)
+
+// lockTimeout is how long a payment waits for a row lock before it gives up.
+// It stays below the HTTP server write timeout (10s) so the payment fails
+// cleanly instead of finishing after the caller has already been dropped. It
+// is a variable only so tests can shorten it.
+var lockTimeout = 8 * time.Second
+
+// Bayar runs bayarSekali and retries it, from the start, when PostgreSQL rolls
+// the transaction back because of a deadlock (40P01) or serialization failure
+// (40001). The fixed lock order makes both unlikely; the retry is the safety
+// net. Other errors are returned as they are.
+func (r *Repository) Bayar(ctx context.Context, clk clock.Clock, req Permintaan) (Hasil, error) {
+	return denganRetry(ctx, maxPercobaan, func() (Hasil, error) {
+		return r.bayarSekali(ctx, clk, req)
+	})
+}
+
+// denganRetry calls fn up to maxTry times while it fails with a retryable
+// transaction error, waiting a little longer after each failure.
+func denganRetry(ctx context.Context, maxTry int, fn func() (Hasil, error)) (Hasil, error) {
+	var hasil Hasil
+	var err error
+	for percobaan := 1; percobaan <= maxTry; percobaan++ {
+		hasil, err = fn()
+		if err == nil || !bisaDiulang(err) || percobaan == maxTry {
+			return hasil, err
+		}
+		select {
+		case <-ctx.Done():
+			return Hasil{}, fmt.Errorf("retry bayar dibatalkan: %w", errors.Join(ctx.Err(), err))
+		case <-time.After(time.Duration(percobaan) * 20 * time.Millisecond):
+		}
+	}
+	return hasil, err
+}
+
+// bisaDiulang reports whether err is a deadlock or serialization failure.
+func bisaDiulang(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "40P01" || pgErr.Code == "40001")
+}
+
+// bayarSekali records one payment and returns its stored outcome. A replay of an
 // already successful request (same Idempotency-Key and body) returns the
 // stored outcome without writing anything.
 //
@@ -57,13 +105,17 @@ func NewRepository(db *pgxpool.Pool, tagihanRepo *tagihan.Repository, insentifRe
 //
 // Author : hifzon
 // Email  : hifzon746@gmail.com
-func (r *Repository) Bayar(ctx context.Context, clk clock.Clock, req Permintaan) (Hasil, error) {
-	tx, err := r.db.Begin(ctx)
+func (r *Repository) bayarSekali(ctx context.Context, clk clock.Clock, req Permintaan) (Hasil, error) {
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return Hasil{}, fmt.Errorf("begin bayar %s: %w", req.KodeBayar, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// Bound every lock wait of this transaction (advisory, tagihan, program).
+	if _, err := tx.Exec(ctx, `SELECT set_config('lock_timeout', $1, true)`, fmt.Sprintf("%dms", lockTimeout.Milliseconds())); err != nil {
+		return Hasil{}, fmt.Errorf("set lock_timeout: %w", err)
+	}
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, req.IdempotencyKey); err != nil {
 		return Hasil{}, fmt.Errorf("lock idempotency key: %w", err)
 	}
