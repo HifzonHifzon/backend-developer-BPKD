@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"reflect"
 	"regexp"
+	"runtime/debug"
 	"strconv"
 	"strings"
 
@@ -156,4 +157,33 @@ func jenisJSON(t reflect.Type) string {
 	default:
 		return "tipe yang sesuai"
 	}
+}
+
+// Recover wraps next so that a panic in any handler becomes the standard
+// 500 INTERNAL_ERROR response instead of a dropped connection.
+//
+// Penjelasan: tanpa ini, net/http menangkap panic sendiri lalu memutus koneksi
+// tanpa body, sehingga gateway bank melihat error jaringan, bukan JSON standar,
+// dan tidak bisa membedakannya dari timeout. Stack trace hanya ditulis ke log;
+// body response tetap tidak membocorkan apa pun. http.ErrAbortHandler
+// dilempar ulang karena itu sinyal sengaja dari net/http untuk menghentikan
+// response.
+//
+// Author : hifzon
+// Email  : hifzon746@gmail.com
+func Recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			rec := recover()
+			if rec == nil {
+				return
+			}
+			if rec == http.ErrAbortHandler {
+				panic(rec)
+			}
+			slog.Error("panic in handler", "method", r.Method, "path", r.URL.Path, "panic", rec, "stack", string(debug.Stack()))
+			WriteError(w, fmt.Errorf("panic: %v", rec))
+		}()
+		next.ServeHTTP(w, r)
+	})
 }

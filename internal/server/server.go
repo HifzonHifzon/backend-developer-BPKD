@@ -29,5 +29,5 @@ func New(db *pgxpool.Pool, clk clock.Clock) http.Handler {
 	insentif.NewHandler(insentifRepo, tagihanRepo, clk).Register(mux)
 	pembayaran.NewHandler(pembayaran.NewRepository(db, tagihanRepo, insentifRepo), clk).Register(mux)
 
-	return mux
+	return httpx.Recover(mux)
 }
