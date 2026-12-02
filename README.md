@@ -35,6 +35,7 @@ Kebutuhan: Go 1.23+, Docker (atau Podman) dengan Compose, `psql` (opsional, untu
 make db-up        # PostgreSQL di 127.0.0.1:5433, migrasi jalan otomatis saat pertama kali
 make test         # semua test (butuh database dari langkah di atas)
 make seed         # isi data contoh
+make seed-kasus   # data tambahan untuk uji berbagai kondisi (lihat scripts/seed_kasus.sql)
 make run          # API di http://localhost:8080
 curl localhost:8080/tagihan/3171000000000001
 ```

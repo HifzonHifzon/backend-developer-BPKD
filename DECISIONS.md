@@ -25,6 +25,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 5cc8d53 | fix(pembayaran): cegah ntpd terpotong setelah urutan 7 digit | D6 |
 | 060ab9c | test(pembayaran): uji ntpd tetap unik melewati urutan 7 digit | D6 |
 | 46c25fd | chore(db): lengkapi seed dengan pembayaran dan idempotency_key | D12 |
+| 62a67ea | chore(db): tambah seed kasus uji untuk berbagai kondisi data | D13 |
 
 ## Template
 
@@ -146,3 +147,16 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
   - *Kenapa:* tagihan itu bawaan soal berstatus `LUNAS` tanpa baris pembayaran, yaitu data tidak konsisten. Dengan seed ini setiap tagihan `LUNAS` punya bukti bayar, dan replay idempotency bisa dicoba langsung (key `seed-bayar-0006`).
   - *Batasan:* nilainya data contoh, bukan transaksi nyata. Riwayat 2024 tetap tidak di-seed (D9).
 - **Yang sengaja tidak dibuat:** tabel counter kuota (D4), tabel riwayat 2024 (D9), dan tabel log atau audit karena tidak diminta requirements.
+
+### D13 — Seed kasus uji terpisah di `scripts/seed_kasus.sql`
+
+- **Masalah:** seed bawaan soal (`scripts/seed.sql`, setara `docs/sample-data.json`) hanya 6 tagihan dan 3 program. Banyak aturan requirements tidak bisa dicoba tanpa menyiapkan data sendiri: kuota habis, satu WP dua tagihan, program belum berlaku, `maks_potongan` lebih kecil dari batas, pokok tepat di `min_pokok`, dan sebagainya. Selain itu, ketiga program bawaan sudah berakhir pada tanggal uji (2026-12-02) kecuali `UMKM5`, sehingga hampir semua kasus berakhir `INSENTIF_KEDALUWARSA`.
+- **Keputusan:** data tambahan ditaruh di file baru `scripts/seed_kasus.sql` dengan target `make seed-kasus`, dijalankan setelah `make seed`. Isinya 19 tagihan (`3171000000000101`-`119`, npwpd `P01xxxxx`), 11 program berawalan `KS`, dan 2 pembayaran untuk tagihan `LUNAS`. Setiap kelompok data diberi komentar tentang kasus yang diuji.
+- **Kenapa file terpisah, bukan menambah `seed.sql`:** `seed.sql` mengaku setara `docs/sample-data.json` (data bawaan soal). Mencampur data buatan sendiri membuat klaim itu tidak benar dan menyulitkan membedakan data soal dari data uji. Kode dan npwpd memakai rentang/awalan sendiri agar tidak bentrok. `ON CONFLICT DO NOTHING` membuatnya aman diulang.
+- **Kenapa bukan migrasi:** migrasi dijalankan di semua lingkungan, sedangkan ini data uji yang tidak boleh ikut ke produksi (sejalan dengan seeder tanpa akun atau password).
+- **Kenapa pembayaran ikut di-seed:** kuota dan "satu WP satu kali" dihitung dari tabel `pembayaran` (D4, D12). Kasus `KUOTA_HABIS` dan `INSENTIF_SUDAH_DIPAKAI` hanya bisa muncul jika ada baris pembayaran yang memakai program. Total pembayaran dibuat konsisten (`pokok - potongan + denda`) agar lolos `CHECK` tabel.
+- **Dampak ke test:** tidak ada. Test otomatis membuat datanya sendiri dengan clock palsu dan tidak membaca file ini (`make test` tetap lulus).
+- **Batasan:**
+  - Kasus jatuh tempo dan masa berlaku mengacu ke tanggal 2026-12-02 (WIB); pada tanggal lain sebagian hasil berubah (mis. `KSHARIINI`, tagihan `103`/`104`).
+  - Kasus `KSKUOTA3` (kuota 3 untuk 5 WP), serta tagihan `117` dan `118` (satu WP, dua tagihan), dipakai untuk uji bayar serentak. Ini mengubah data begitu dijalankan, jadi ulangi `make db-down && make db-up`, `make seed`, `make seed-kasus` sebelum mencoba lagi.
+  - Hasil `POST /insentif/validasi` untuk semua kasus sudah dicoba lewat `curl` dan sesuai harapan. Contoh: 102 dengan `KSPERSEN50` dipotong Rp500.000, 105 terkena denda 24% (Rp480.000), 119 dibulatkan ke 33.333.
