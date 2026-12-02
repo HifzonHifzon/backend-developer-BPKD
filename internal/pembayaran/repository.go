@@ -165,12 +165,18 @@ func cariIdempotency(ctx context.Context, tx pgx.Tx, key, hash string) (hasil Ha
 
 // simpanPembayaran inserts the payment, marks the bill LUNAS and returns the
 // receipt. It must run inside the transaction that holds the bill lock.
+//
+// The ntpd sequence part is padded with zeros to 7 digits but never cut: lpad
+// would truncate from the 10.000.000th payment on and produce duplicate ntpd.
 func simpanPembayaran(ctx context.Context, tx pgx.Tx, t tagihan.Tagihan, kodeInsentif *string, h insentif.Perhitungan, sekarang time.Time) (Bukti, error) {
 	dibayarPada := sekarang.In(clock.WIB).Truncate(time.Second)
 	var ntpd string
 	err := tx.QueryRow(ctx, `
 		INSERT INTO pembayaran (ntpd, kode_bayar, npwpd, kode_insentif, pokok, potongan, denda, total_bayar, dibayar_pada)
-		VALUES ('NTPD' || $1 || lpad(nextval('ntpd_seq')::text, 7, '0'), $2, $3, $4, $5, $6, $7, $8, $9)
+		VALUES (
+			(SELECT 'NTPD' || $1 || repeat('0', greatest(0, 7 - length(n))) || n
+			 FROM (SELECT nextval('ntpd_seq')::text AS n) AS seq),
+			$2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING ntpd`,
 		dibayarPada.Format("060102"), t.KodeBayar, t.NPWPD, kodeInsentif,
 		h.Pokok, h.Potongan, h.Denda, h.TotalBayar, dibayarPada,
