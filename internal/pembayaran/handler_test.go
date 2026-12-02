@@ -3,6 +3,7 @@ package pembayaran_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -304,5 +305,24 @@ func TestBayarUsesWIBCalendarDate(t *testing.T) {
 	b := decodeBukti(t, bayar(last, "3171000000000001", "key-2", `{"kode_insentif":"MERDEKA80","jumlah_bayar":920000}`))
 	if b.Potongan != 80_000 || b.DibayarPada != "2025-08-17T23:59:00+07:00" {
 		t.Fatalf("bukti = %+v", b)
+	}
+}
+
+func TestBayarNTPDStaysUniqueBeyondSevenDigitSequence(t *testing.T) {
+	db, srv := seed(t)
+	// Put the sequence right before the 7-digit limit: the 3rd payment needs 8 digits.
+	testutil.Exec(t, db, `SELECT setval('ntpd_seq', 9999998)`)
+
+	seen := map[string]bool{}
+	for i, kode := range []string{"3171000000000001", "3171000000000003", "3171000000000004"} {
+		jumlah := map[string]string{"3171000000000001": "1000000", "3171000000000003": "1000000", "3171000000000004": "85000"}[kode]
+		b := decodeBukti(t, bayar(srv, kode, fmt.Sprintf("key-%d", i), `{"jumlah_bayar":`+jumlah+`}`))
+		if seen[b.NTPD] {
+			t.Fatalf("ntpd %s issued twice", b.NTPD)
+		}
+		seen[b.NTPD] = true
+	}
+	if !seen["NTPD2508209999999"] || !seen["NTPD25082010000000"] {
+		t.Fatalf("ntpd values = %v, want the 7-digit limit followed by an 8-digit number", seen)
 	}
 }
