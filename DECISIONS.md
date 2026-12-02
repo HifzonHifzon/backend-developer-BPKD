@@ -29,6 +29,14 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 1967f49 | test(httpx): uji pesan validasi body JSON | D13 |
 | 4b21e6d | feat(insentif): perjelas pesan validasi field di endpoint validasi dan bayar | D13 |
 | 0c4ef59 | test(insentif): uji pesan validasi field di validasi dan bayar | D13 |
+| 9cb5d99 | feat(insentif): bersihkan spasi di tepi kode pada validasi dan bayar | D14 |
+| 2ef1794 | test(insentif): uji sanitasi spasi pada kode di validasi dan bayar | D14 |
+| beaeb04 | feat(httpx): ubah panic handler menjadi response 500 standar | D15 |
+| 372f515 | test(httpx): uji middleware Recover untuk panic handler | D15 |
+| 2b89a24 | feat(pembayaran): ulangi transaksi saat deadlock dan batasi waktu lock | D16 |
+| 0d0d1b3 | test(pembayaran): uji retry deadlock dan timeout lock transaksi bayar | D16 |
+| ff9b4b1 | feat(insentif): baca data validasi dalam satu snapshot read-only | D16 |
+| 18115ed | test(insentif): uji validasi tidak membaca keadaan campuran saat bayar | D16 |
 | 62a67ea | chore(db): tambah seed kasus uji untuk berbagai kondisi data | D13 |
 | 5655959 | test(httpx): uji pemetaan status error, replay response, dan DecodeJSON | D11 |
 
@@ -201,3 +209,51 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 0c4ef59 | test(insentif): uji pesan validasi field di validasi dan bayar |
 
 - **Pengecekan:** sebelum tiap commit dijalankan `make lint` dan `go test -race -count=1 ./...` (tanpa cache, dengan database); semua lulus. Test baru berada di file terpisah, test yang sudah ada tidak diubah.
+
+### D14 — Sanitasi input: buang spasi di tepi kode, tidak melonggarkan aturan lain
+
+- **Masalah:** gateway atau klien kadang mengirim kode dengan spasi, tab, atau newline di tepinya (`" PBB10 "`). Tanpa pembersihan, kode itu ditolak sebagai format salah walaupun maksudnya jelas.
+- **Opsi:** (a) membiarkan; (b) membersihkan tepinya saja (`TrimSpace`); (c) juga mengubah huruf kecil menjadi kapital dan membuang karakter tidak valid.
+- **Keputusan:** (b), pada `kode_bayar` dan `kode_insentif` di body (dua endpoint), sebelum divalidasi dan sebelum sidik jari idempotency dihitung. Spasi di dalam kode, string yang hanya berisi spasi, dan karakter kontrol tetap `VALIDASI_GAGAL`. `kode_bayar` di path tidak di-trim.
+- **Alasan:** (b) hanya merapikan hal yang pasti tidak bermakna. Opsi (c) mengubah arti input (`pbb10` mendadak sah, karakter aneh dibuang diam-diam) dan requirements tidak menyatakannya, jadi tidak dikerjakan. Karena sidik jari memakai nilai yang sudah bersih, retry yang hanya berbeda padding dianggap request yang sama (replay), bukan `IDEMPOTENCY_KEY_DIPAKAI`.
+- **Commit:**
+
+| Commit | Pesan |
+| --- | --- |
+| 9cb5d99 | feat(insentif): bersihkan spasi di tepi kode pada validasi dan bayar |
+| 2ef1794 | test(insentif): uji sanitasi spasi pada kode di validasi dan bayar |
+
+- **Pengecekan:** `make lint` dan `go test -race -count=1 ./...` lulus sebelum tiap commit. Test memeriksa kode berpadding diterima, padding dan versi bersih dianggap request idempotent yang sama, dan input tidak valid tetap ditolak.
+
+### D15 — Error handling: panic menjadi response 500 standar
+
+- **Masalah:** bila handler panic, `net/http` menangkapnya sendiri lalu memutus koneksi tanpa body. Gateway bank menerima error jaringan, bukan JSON standar, dan tidak bisa membedakannya dari timeout.
+- **Opsi:** (a) membiarkan; (b) middleware recover yang membalas `INTERNAL_ERROR` format standar.
+- **Keputusan:** (b), `httpx.Recover` membungkus mux di `server.New` (signature tidak berubah). Stack trace hanya ke log; body tetap generik. `http.ErrAbortHandler` dilempar ulang karena itu sinyal sengaja dari `net/http`.
+- **Alasan:** memakai kode dan format yang sudah ada (500 `INTERNAL_ERROR`, D11), tanpa kode baru. Respons 404/405 teks biasa sengaja tidak diubah karena membutuhkan kode baru di luar requirements.
+- **Commit:**
+
+| Commit | Pesan |
+| --- | --- |
+| beaeb04 | feat(httpx): ubah panic handler menjadi response 500 standar |
+| 372f515 | test(httpx): uji middleware Recover untuk panic handler |
+
+- **Pengecekan:** test memastikan panic menghasilkan 500 `INTERNAL_ERROR` tanpa pesan panic, nama host, atau stack di body; response normal tidak berubah; `ErrAbortHandler` dilempar ulang.
+
+### D16 — Transaksi database: retry, batas waktu lock, dan snapshot untuk validasi
+
+- **Masalah:** transaksi bayar sudah atomik (D4), tetapi (1) bila PostgreSQL membatalkannya karena deadlock atau serialization failure, pembayaran gagal 500 padahal aman diulang; (2) menunggu lock tidak dibatasi, sehingga request bisa menggantung sampai koneksi diputus server; (3) validasi membaca tagihan, program, dan pemakaian lewat tiga query terpisah, sehingga pembayaran yang commit di antaranya menghasilkan jawaban campuran dua keadaan.
+- **Keputusan:**
+  - `Bayar` mengulang seluruh transaksi maksimal 3 kali hanya untuk SQLSTATE `40P01` dan `40001`, dengan jeda bertambah dan berhenti bila context batal. Error lain dan error bisnis tidak diulang. Urutan lock tetap (D4) membuat kasus ini jarang; retry adalah jaring pengaman.
+  - Isolasi dibuat eksplisit READ COMMITTED dan `lock_timeout` 8 detik per transaksi, di bawah `WriteTimeout` server (10 detik) agar kegagalan bersih terjadi sebelum pemanggil diputus. Lock timeout berakhir sebagai 500 `INTERNAL_ERROR` (D11) dan aman diulang dengan `Idempotency-Key` yang sama, karena tidak ada yang tersimpan.
+  - Validasi berjalan dalam transaksi REPEATABLE READ read-only: satu snapshot untuk tiga pembacaan, dan endpoint dijamin tidak bisa menulis (requirements §5).
+- **Alasan:** semuanya mempertahankan perilaku dan kode error yang sudah ada. Isolasi SERIALIZABLE tidak dipilih karena kunci baris sudah menyelesaikan masalahnya dan SERIALIZABLE menambah kegagalan yang harus di-retry. Bug nomor 3 nyata: sebelum snapshot, uji berjalan gagal 6 dari 6 percobaan dengan `INSENTIF_SUDAH_DIPAKAI` untuk tagihan yang sedang dibayar.
+- **Keterbatasan:** retry diuji dengan error PostgreSQL buatan (deadlock sungguhan tidak bisa dibuat deterministik karena urutan lock sengaja mencegahnya). `lock_timeout` diuji dengan menahan lock baris dari koneksi lain.
+- **Commit:**
+
+| Commit | Pesan |
+| --- | --- |
+| 2b89a24 | feat(pembayaran): ulangi transaksi saat deadlock dan batasi waktu lock |
+| 0d0d1b3 | test(pembayaran): uji retry deadlock dan timeout lock transaksi bayar |
+| ff9b4b1 | feat(insentif): baca data validasi dalam satu snapshot read-only |
+| 18115ed | test(insentif): uji validasi tidak membaca keadaan campuran saat bayar |
