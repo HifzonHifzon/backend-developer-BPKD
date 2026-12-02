@@ -3,6 +3,28 @@
 Catat setiap keputusan penting, terutama saat requirement tidak jelas, saling
 bertentangan, atau tidak cocok dengan data. Satu entri per keputusan.
 
+## Riwayat commit
+
+Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat).
+
+| Commit | Pesan | Keputusan |
+| --- | --- | --- |
+| 78adcce | fix(insentif): sertakan hari terakhir pada masa berlaku program | D1 |
+| 178e832 | test(insentif): uji batas inklusif masa berlaku program | D1 |
+| 6b6e7b2 | feat(insentif): tambah perhitungan potongan dan evaluasi aturan program | D8 |
+| 3b7cce3 | test(insentif): uji potongan dan urutan pengecekan program | D8 |
+| caeecf7 | feat(db): tambah tabel pembayaran dan idempotency_key | D4, D5, D6 |
+| 8f8ac98 | feat(tagihan): tambah error sudah lunas dan lock baris tagihan | D4 |
+| 35952ed | feat(insentif): tambah endpoint POST /insentif/validasi | D7, D10 |
+| 9a50bf1 | test(insentif): uji endpoint validasi insentif | D7 |
+| 831acc2 | feat(httpx): tambah WriteRawJSON untuk mengulang response tersimpan | D5 |
+| e00c7ba | feat(pembayaran): tambah pencatatan pembayaran dengan idempotency | D3, D4, D5, D6, D10 |
+| 08c8d42 | feat(server): daftarkan endpoint POST /tagihan/{kode_bayar}/bayar | D2, D3 |
+| 5ed4b9a | test(pembayaran): uji perilaku dasar endpoint bayar | D5, D10 |
+| 56d5754 | test(pembayaran): uji concurrency kuota, WP, dan pembayaran ganda | D4 |
+| 5cc8d53 | fix(pembayaran): cegah ntpd terpotong setelah urutan 7 digit | D6 |
+| 060ab9c | test(pembayaran): uji ntpd tetap unik melewati urutan 7 digit | D6 |
+
 ## Template
 
 ### D1 — Judul singkat
