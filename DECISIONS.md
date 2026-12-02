@@ -25,18 +25,18 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 5cc8d53 | fix(pembayaran): cegah ntpd terpotong setelah urutan 7 digit | D6 |
 | 060ab9c | test(pembayaran): uji ntpd tetap unik melewati urutan 7 digit | D6 |
 | 46c25fd | chore(db): lengkapi seed dengan pembayaran dan idempotency_key | D12 |
-| ed4e6c1 | feat(httpx): perjelas validasi body JSON dan tolak data sisa | D13 |
-| 1967f49 | test(httpx): uji pesan validasi body JSON | D13 |
-| 4b21e6d | feat(insentif): perjelas pesan validasi field di endpoint validasi dan bayar | D13 |
-| 0c4ef59 | test(insentif): uji pesan validasi field di validasi dan bayar | D13 |
-| 9cb5d99 | feat(insentif): bersihkan spasi di tepi kode pada validasi dan bayar | D14 |
-| 2ef1794 | test(insentif): uji sanitasi spasi pada kode di validasi dan bayar | D14 |
-| beaeb04 | feat(httpx): ubah panic handler menjadi response 500 standar | D15 |
-| 372f515 | test(httpx): uji middleware Recover untuk panic handler | D15 |
-| 2b89a24 | feat(pembayaran): ulangi transaksi saat deadlock dan batasi waktu lock | D16 |
-| 0d0d1b3 | test(pembayaran): uji retry deadlock dan timeout lock transaksi bayar | D16 |
-| ff9b4b1 | feat(insentif): baca data validasi dalam satu snapshot read-only | D16 |
-| 18115ed | test(insentif): uji validasi tidak membaca keadaan campuran saat bayar | D16 |
+| ed4e6c1 | feat(httpx): perjelas validasi body JSON dan tolak data sisa | D14 |
+| 1967f49 | test(httpx): uji pesan validasi body JSON | D14 |
+| 4b21e6d | feat(insentif): perjelas pesan validasi field di endpoint validasi dan bayar | D14 |
+| 0c4ef59 | test(insentif): uji pesan validasi field di validasi dan bayar | D14 |
+| 9cb5d99 | feat(insentif): bersihkan spasi di tepi kode pada validasi dan bayar | D15 |
+| 2ef1794 | test(insentif): uji sanitasi spasi pada kode di validasi dan bayar | D15 |
+| beaeb04 | feat(httpx): ubah panic handler menjadi response 500 standar | D16 |
+| 372f515 | test(httpx): uji middleware Recover untuk panic handler | D16 |
+| 2b89a24 | feat(pembayaran): ulangi transaksi saat deadlock dan batasi waktu lock | D17 |
+| 0d0d1b3 | test(pembayaran): uji retry deadlock dan timeout lock transaksi bayar | D17 |
+| ff9b4b1 | feat(insentif): baca data validasi dalam satu snapshot read-only | D17 |
+| 18115ed | test(insentif): uji validasi tidak membaca keadaan campuran saat bayar | D17 |
 | 62a67ea | chore(db): tambah seed kasus uji untuk berbagai kondisi data | D13 |
 | 5655959 | test(httpx): uji pemetaan status error, replay response, dan DecodeJSON | D11 |
 
@@ -193,7 +193,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 
 - **Uji bayar serentak (sudah dicoba):** lima WP (`...112`-`116`) membayar bersamaan dengan `KSKUOTA3` menghasilkan tepat 3 respons 201 dan 2 respons 409 `KUOTA_HABIS`, dan tabel `pembayaran` berisi 3 baris untuk program itu.
 
-### D13 — Validasi input: pesan jelas per kasus, tanpa mengubah kode dan status
+### D14 — Validasi input: pesan jelas per kasus, tanpa mengubah kode dan status
 
 - **Masalah:** semua kegagalan membaca body berujung pesan yang sama, "Body request bukan JSON yang valid", termasuk untuk JSON yang sebenarnya valid tetapi memuat field salah ketik atau tipe salah. Pemanggil tidak tahu apa yang harus diperbaiki. Di handler, satu pesan juga dipakai untuk dua kasus berbeda (mis. `jumlah_bayar` "wajib diisi dan tidak boleh negatif"). Body dengan sisa data sesudah objek pertama (`{...}{...}`) diam-diam diterima.
 - **Opsi:** (a) membiarkan; (b) menambah field `errors` per field pada body error; (c) memperjelas isi `message` saja.
@@ -210,7 +210,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 
 - **Pengecekan:** sebelum tiap commit dijalankan `make lint` dan `go test -race -count=1 ./...` (tanpa cache, dengan database); semua lulus. Test baru berada di file terpisah, test yang sudah ada tidak diubah.
 
-### D14 — Sanitasi input: buang spasi di tepi kode, tidak melonggarkan aturan lain
+### D15 — Sanitasi input: buang spasi di tepi kode, tidak melonggarkan aturan lain
 
 - **Masalah:** gateway atau klien kadang mengirim kode dengan spasi, tab, atau newline di tepinya (`" PBB10 "`). Tanpa pembersihan, kode itu ditolak sebagai format salah walaupun maksudnya jelas.
 - **Opsi:** (a) membiarkan; (b) membersihkan tepinya saja (`TrimSpace`); (c) juga mengubah huruf kecil menjadi kapital dan membuang karakter tidak valid.
@@ -225,7 +225,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 
 - **Pengecekan:** `make lint` dan `go test -race -count=1 ./...` lulus sebelum tiap commit. Test memeriksa kode berpadding diterima, padding dan versi bersih dianggap request idempotent yang sama, dan input tidak valid tetap ditolak.
 
-### D15 — Error handling: panic menjadi response 500 standar
+### D16 — Error handling: panic menjadi response 500 standar
 
 - **Masalah:** bila handler panic, `net/http` menangkapnya sendiri lalu memutus koneksi tanpa body. Gateway bank menerima error jaringan, bukan JSON standar, dan tidak bisa membedakannya dari timeout.
 - **Opsi:** (a) membiarkan; (b) middleware recover yang membalas `INTERNAL_ERROR` format standar.
@@ -240,7 +240,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 
 - **Pengecekan:** test memastikan panic menghasilkan 500 `INTERNAL_ERROR` tanpa pesan panic, nama host, atau stack di body; response normal tidak berubah; `ErrAbortHandler` dilempar ulang.
 
-### D16 — Transaksi database: retry, batas waktu lock, dan snapshot untuk validasi
+### D17 — Transaksi database: retry, batas waktu lock, dan snapshot untuk validasi
 
 - **Masalah:** transaksi bayar sudah atomik (D4), tetapi (1) bila PostgreSQL membatalkannya karena deadlock atau serialization failure, pembayaran gagal 500 padahal aman diulang; (2) menunggu lock tidak dibatasi, sehingga request bisa menggantung sampai koneksi diputus server; (3) validasi membaca tagihan, program, dan pemakaian lewat tiga query terpisah, sehingga pembayaran yang commit di antaranya menghasilkan jawaban campuran dua keadaan.
 - **Keputusan:**
