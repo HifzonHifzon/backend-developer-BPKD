@@ -41,6 +41,7 @@ bertentangan, atau tidak cocok dengan data. Satu entri per keputusan.
 - **Opsi:** (a) transaksi `SERIALIZABLE` dengan retry; (b) kolom counter kuota yang di-update atomik; (c) lock baris pesimistik dengan urutan tetap.
 - **Keputusan:** (c). Urutan: advisory lock per `Idempotency-Key` → `tagihan FOR UPDATE` → `program_insentif FOR UPDATE`. Pemakaian dihitung dari tabel `pembayaran` di dalam lock. Indeks unik `(npwpd, kode_insentif)` dan `UNIQUE(kode_bayar)` menjadi pengaman terakhir.
 - **Alasan:** paling sederhana dan mudah dibuktikan benar; urutan tetap mencegah deadlock; tidak butuh retry. Test concurrency membuktikannya: tanpa `FOR UPDATE` pada program, 12 dari 12 request lolos pada kuota 3.
+- **Pengukuran:** `count(*)` pemakaian program pada 49.000 pembayaran memakan sekitar 8 ms (index-only scan); pengecekan "WP sudah pakai" 0,03 ms lewat indeks unik. Tabel counter kuota sengaja TIDAK dibuat: hasilnya sama, tetapi counter bisa tidak sinkron dengan `pembayaran` (sumber kebenaran) bila ada baris yang masuk tanpa melalui endpoint ini.
 - **Risiko:** semua pembayaran yang memakai program yang sama berjalan serial. Transaksinya pendek, tetapi untuk puluhan ribu pembayaran per detik pada satu program perlu counter terpecah (shard). Perlu dikonfirmasi ke stakeholder berapa beban puncak sebenarnya.
 
 ### D5 — Semantik idempotency
@@ -58,7 +59,7 @@ bertentangan, atau tidak cocok dengan data. Satu entri per keputusan.
 
 - **Masalah:** soal hanya memberi contoh `NTPD2509010000001` (NTPD + 6 digit tanggal + 7 digit urut) dan data 2024 memperlihatkan nomor urut yang tidak mulai dari 1 tiap hari.
 - **Keputusan:** `NTPD` + `yymmdd` (tanggal WIB) + nomor urut 7 digit dari satu sequence PostgreSQL global (`ntpd_seq`), dipadatkan dengan nol di kiri.
-- **Alasan:** sequence menjamin unik tanpa lock tambahan. Nomor boleh loncat bila transaksi di-rollback; yang dituntut hanya unik. Jika BPKD ingin urutan per hari tanpa celah, itu perlu keputusan stakeholder.
+- **Alasan:** sequence menjamin unik tanpa lock tambahan. Padding nol tidak boleh memotong: `lpad` memotong angka lebih dari 7 digit sehingga `ntpd` bisa kembar mulai pembayaran ke-10.000.000 (terbukti di test), jadi dipakai `repeat('0', ...)`; nomor lebih dari 7 digit menjadi lebih panjang, bukan terpotong. Nomor boleh loncat bila transaksi di-rollback; yang dituntut hanya unik. Jika BPKD ingin urutan per hari tanpa celah, itu perlu keputusan stakeholder.
 
 ### D7 — Validasi tidak memesan kuota
 
