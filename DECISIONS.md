@@ -25,6 +25,10 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 5cc8d53 | fix(pembayaran): cegah ntpd terpotong setelah urutan 7 digit | D6 |
 | 060ab9c | test(pembayaran): uji ntpd tetap unik melewati urutan 7 digit | D6 |
 | 46c25fd | chore(db): lengkapi seed dengan pembayaran dan idempotency_key | D12 |
+| ed4e6c1 | feat(httpx): perjelas validasi body JSON dan tolak data sisa | D13 |
+| 1967f49 | test(httpx): uji pesan validasi body JSON | D13 |
+| 4b21e6d | feat(insentif): perjelas pesan validasi field di endpoint validasi dan bayar | D13 |
+| 0c4ef59 | test(insentif): uji pesan validasi field di validasi dan bayar | D13 |
 | 62a67ea | chore(db): tambah seed kasus uji untuk berbagai kondisi data | D13 |
 | 5655959 | test(httpx): uji pemetaan status error, replay response, dan DecodeJSON | D11 |
 
@@ -180,3 +184,20 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | `...101` | `KSBELUM` / `KSEXPIRED` | 422 `INSENTIF_BELUM_BERLAKU` / `INSENTIF_KEDALUWARSA` |
 
 - **Uji bayar serentak (sudah dicoba):** lima WP (`...112`-`116`) membayar bersamaan dengan `KSKUOTA3` menghasilkan tepat 3 respons 201 dan 2 respons 409 `KUOTA_HABIS`, dan tabel `pembayaran` berisi 3 baris untuk program itu.
+
+### D13 — Validasi input: pesan jelas per kasus, tanpa mengubah kode dan status
+
+- **Masalah:** semua kegagalan membaca body berujung pesan yang sama, "Body request bukan JSON yang valid", termasuk untuk JSON yang sebenarnya valid tetapi memuat field salah ketik atau tipe salah. Pemanggil tidak tahu apa yang harus diperbaiki. Di handler, satu pesan juga dipakai untuk dua kasus berbeda (mis. `jumlah_bayar` "wajib diisi dan tidak boleh negatif"). Body dengan sisa data sesudah objek pertama (`{...}{...}`) diam-diam diterima.
+- **Opsi:** (a) membiarkan; (b) menambah field `errors` per field pada body error; (c) memperjelas isi `message` saja.
+- **Keputusan:** (c). Format error tetap `{"error":{"code","message"}}`, kode tetap `VALIDASI_GAGAL`, status tetap 400. Yang berubah hanya teks pesan, yang kini menyebut kasusnya: body kosong, terlalu besar, bukan objek, field tak dikenal, tipe field salah, data sisa, field wajib hilang, string kosong, nilai negatif, dan format salah. Data sisa setelah objek JSON pertama kini ditolak.
+- **Alasan:** requirements §2 menetapkan format error yang sama untuk semua endpoint, jadi menambah field `errors` (opsi b) akan mengubah kontrak. Memperjelas `message` tidak melanggar apa pun dan membantu tim gateway memperbaiki request tanpa membaca kode. Nama field yang disebut di pesan hanya diambil dari struct kita sendiri; nama field tak dikenal dari pemanggil hanya ditampilkan bila polanya aman (huruf, angka, `_`, `.`, `-`, maksimal 40 karakter), selain itu dipakai pesan umum, sehingga input pemanggil tidak dipantulkan mentah.
+- **Commit:**
+
+| Commit | Pesan |
+| --- | --- |
+| ed4e6c1 | feat(httpx): perjelas validasi body JSON dan tolak data sisa |
+| 1967f49 | test(httpx): uji pesan validasi body JSON |
+| 4b21e6d | feat(insentif): perjelas pesan validasi field di endpoint validasi dan bayar |
+| 0c4ef59 | test(insentif): uji pesan validasi field di validasi dan bayar |
+
+- **Pengecekan:** sebelum tiap commit dijalankan `make lint` dan `go test -race -count=1 ./...` (tanpa cache, dengan database); semua lulus. Test baru berada di file terpisah, test yang sudah ada tidak diubah.
