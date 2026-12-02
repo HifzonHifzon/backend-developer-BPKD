@@ -1,0 +1,69 @@
+package pembayaran
+
+import (
+	"net/http"
+
+	"ebayar/internal/insentif"
+	"ebayar/internal/platform/clock"
+	"ebayar/internal/platform/httpx"
+	"ebayar/internal/tagihan"
+)
+
+// Handler serves POST /tagihan/{kode_bayar}/bayar.
+type Handler struct {
+	repo  *Repository
+	clock clock.Clock
+}
+
+// NewHandler creates a Handler.
+func NewHandler(repo *Repository, clk clock.Clock) *Handler {
+	return &Handler{repo: repo, clock: clk}
+}
+
+// Register adds the handler's routes to mux.
+func (h *Handler) Register(mux *http.ServeMux) {
+	mux.HandleFunc("POST /tagihan/{kode_bayar}/bayar", h.bayar)
+}
+
+type bayarRequest struct {
+	KodeInsentif *string `json:"kode_insentif"`
+	JumlahBayar  *int64  `json:"jumlah_bayar"`
+}
+
+func (h *Handler) bayar(w http.ResponseWriter, r *http.Request) {
+	kodeBayar := r.PathValue("kode_bayar")
+	if !tagihan.ValidKodeBayar(kodeBayar) {
+		httpx.WriteError(w, tagihan.ErrKodeBayarTidakValid)
+		return
+	}
+	key := r.Header.Get("Idempotency-Key")
+	if !ValidIdempotencyKey(key) {
+		httpx.WriteError(w, ErrIdempotencyKeyWajib)
+		return
+	}
+	var body bayarRequest
+	if err := httpx.DecodeJSON(w, r, &body); err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	if body.JumlahBayar == nil || *body.JumlahBayar < 0 {
+		httpx.WriteError(w, ErrJumlahBayarTidakValid)
+		return
+	}
+	if body.KodeInsentif != nil && !insentif.ValidKodeInsentif(*body.KodeInsentif) {
+		httpx.WriteError(w, ErrKodeInsentifTidakValid)
+		return
+	}
+
+	hasil, err := h.repo.Bayar(r.Context(), h.clock, Permintaan{
+		KodeBayar:      kodeBayar,
+		KodeInsentif:   body.KodeInsentif,
+		JumlahBayar:    *body.JumlahBayar,
+		IdempotencyKey: key,
+	})
+	if err != nil {
+		httpx.WriteError(w, err)
+		return
+	}
+	httpx.WriteRawJSON(w, hasil.Status, hasil.Body)
+}
