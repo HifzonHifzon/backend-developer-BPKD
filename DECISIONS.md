@@ -104,3 +104,26 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 
 - **Keputusan:** `kode_insentif` boleh tidak ada atau `null` di endpoint bayar (tanpa insentif); string kosong atau berformat salah adalah `VALIDASI_GAGAL`. Format kode: huruf, angka, `-`, `_`, maksimal 32 karakter; kode yang formatnya benar tetapi tidak ada adalah 404. `jumlah_bayar` wajib, bilangan bulat, dan tidak negatif; `0` diizinkan karena potongan boleh sama dengan pokok sehingga total bisa 0. Field tak dikenal ditolak (perilaku `DecodeJSON` yang sudah ada). `dibayar_pada` dipotong ke detik dalam offset WIB.
 - **Alasan:** requirements §7 hanya menyebut "format kode bayar, field wajib, tipe salah" sebagai `VALIDASI_GAGAL`; sisanya mengikuti pola kode yang ada.
+
+### D11 — Status code setiap API dan alasannya
+
+- **Masalah:** requirements §7 menetapkan kode error per kasus, tetapi tidak menjelaskan arti tiap kelompok status, status untuk replay idempotency, ataupun kasus di luar tabel (kegagalan server, route atau method salah, body terlalu besar).
+- **Keputusan:** status ditentukan oleh `Kind` pada `apperr` dan dipetakan di satu tempat (`httpx.statusFor`); handler tidak menulis status error sendiri. Arti tiap kelompok:
+  - **400** — request itu sendiri rusak: JSON tidak valid, field tak dikenal, tipe salah, format `kode_bayar`/`kode_insentif`/`jumlah_bayar` salah, atau header `Idempotency-Key` hilang atau salah format. Mengulang request yang sama pasti gagal lagi.
+  - **404** — sumber daya yang dirujuk tidak ada (tagihan atau program).
+  - **409** — request sah, tetapi bertabrakan dengan keadaan data saat ini (sudah lunas, WP sudah pakai program, kuota habis). Hasilnya bisa berubah seiring waktu.
+  - **422** — request sah secara format, tetapi melanggar aturan bisnis (di luar masa berlaku, di bawah minimum pokok, jumlah tidak sesuai, key idempotency dipakai untuk request lain).
+  - **500** — kesalahan di sisi server; body selalu `INTERNAL_ERROR` tanpa detail, sedangkan penyebab asli hanya masuk log.
+
+| Endpoint | Sukses | Error |
+| --- | --- | --- |
+| `GET /tagihan/{kode_bayar}` (sudah ada) | 200 | 400 `VALIDASI_GAGAL`; 404 `TAGIHAN_TIDAK_DITEMUKAN` |
+| `POST /insentif/validasi` | 200 | 400 `VALIDASI_GAGAL`; 404 `TAGIHAN_TIDAK_DITEMUKAN`, `INSENTIF_TIDAK_DITEMUKAN`; 409 `TAGIHAN_SUDAH_LUNAS`, `INSENTIF_SUDAH_DIPAKAI`, `KUOTA_HABIS`; 422 `INSENTIF_BELUM_BERLAKU`, `INSENTIF_KEDALUWARSA`, `POKOK_DI_BAWAH_MINIMUM` |
+| `POST /tagihan/{kode_bayar}/bayar` | 201 | 400 `VALIDASI_GAGAL`, `IDEMPOTENCY_KEY_WAJIB`; 404 dan 409 seperti validasi; 422 seperti validasi ditambah `JUMLAH_TIDAK_SESUAI`, `IDEMPOTENCY_KEY_DIPAKAI` |
+
+- **Hal yang tidak ada di tabel requirements dan keputusan saya:**
+  - **Replay idempotency tetap 201**, bukan 200, karena requirements meminta status dan body yang sama persis dengan response pertama.
+  - **Body lebih dari 1 MiB menghasilkan 400 `VALIDASI_GAGAL`** (perilaku `DecodeJSON` yang sudah ada), bukan 413, karena tidak ada kode 413 di requirements.
+  - **500 `INTERNAL_ERROR`** muncul untuk kegagalan tak terduga (mis. database mati); pesannya tidak membocorkan detail internal.
+  - **404 untuk route yang tidak ada dan 405 untuk method yang salah** masih memakai jawaban bawaan `net/http` (teks biasa, 405 menyertakan header `Allow`), bukan format `{"error":{...}}`, karena requirements tidak memberi kode untuk kasus ini. Bisa diseragamkan bila stakeholder menyetujui kode barunya.
+- **Alasan:** pembagian ini membuat klien (gateway bank) tahu tindakan yang tepat tanpa membaca pesan: 400 perbaiki request, 404 periksa rujukan, 409 data sudah berubah sehingga jangan diulang buta, 422 aturan bisnis tidak terpenuhi, 500 aman di-retry dengan `Idempotency-Key` yang sama.
