@@ -2,6 +2,7 @@ package pembayaran
 
 import (
 	"net/http"
+	"strings"
 
 	"ebayar/internal/insentif"
 	"ebayar/internal/platform/clock"
@@ -55,6 +56,10 @@ func (h *Handler) bayar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.KodeInsentif != nil {
+		// Sanitize before validating and before the idempotency fingerprint is
+		// computed, so " PBB10 " and "PBB10" are the same request.
+		trimmed := strings.TrimSpace(*body.KodeInsentif)
+		body.KodeInsentif = &trimmed
 		switch {
 		case *body.KodeInsentif == "":
 			httpx.WriteError(w, ErrKodeInsentifKosong)

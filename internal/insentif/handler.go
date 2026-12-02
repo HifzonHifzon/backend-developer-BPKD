@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"ebayar/internal/platform/apperr"
 	"ebayar/internal/platform/clock"
@@ -64,6 +65,10 @@ func (h *Handler) validasi(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, err)
 		return
 	}
+	// Sanitize: gateways sometimes pad codes with spaces or newlines. Only the
+	// edges are trimmed; anything else that is not a valid code is rejected below.
+	req.KodeBayar = strings.TrimSpace(req.KodeBayar)
+	req.KodeInsentif = strings.TrimSpace(req.KodeInsentif)
 	if req.KodeBayar == "" {
 		httpx.WriteError(w, errKodeBayarWajib)
 		return
