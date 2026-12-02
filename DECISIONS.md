@@ -13,3 +13,71 @@ bertentangan, atau tidak cocok dengan data. Satu entri per keputusan.
 - **Alasan:** kenapa, termasuk risiko atau hal yang perlu dikonfirmasi ke stakeholder
 
 ---
+
+### D1 — `Program.Aktif` salah memperlakukan hari terakhir program
+
+- **Masalah:** `Aktif` memakai `tanggal.Before(BerlakuSampai)`, jadi pada tanggal `berlaku_sampai` program dianggap kedaluwarsa. Requirements §4 menyebut program berlaku "sampai dengan" `berlaku_sampai`. Test lama (`TestProgramAktif`) tidak menguji hari terakhir, sehingga bug ini lolos.
+- **Opsi:** (a) membiarkan, karena test lama hijau; (b) mengubah test lama; (c) memperbaiki kode dan menambah test baru di file terpisah.
+- **Keputusan:** (c). `CekBerlaku` dibuat inklusif di kedua ujung dan membedakan `INSENTIF_BELUM_BERLAKU` dari `INSENTIF_KEDALUWARSA`; `Aktif` memanggilnya. Test lama tidak diubah (lihat `berlaku_test.go`).
+- **Alasan:** requirements adalah sumber kebenaran bila kode berbeda. Hari terakhir program adalah hari dengan lalu lintas terpadat, jadi bug ini paling merugikan justru di situ (mis. `MERDEKA80` pada 17 Agustus).
+
+### D2 — Format error dan bentuk endpoint mengikuti soal, bukan pedoman internal
+
+- **Masalah:** pedoman kerja internal meminta format `{success, message, data, meta}` dan path `/api/v1/...`. Soal (requirements §2 dan §7, AGENTS.md) mewajibkan `{"error":{"code","message"}}` dan path `/insentif/validasi`; AGENTS.md melarang mengubah format response yang sudah ada.
+- **Opsi:** (a) ikuti pedoman internal untuk semua endpoint; (b) ikuti soal.
+- **Keputusan:** (b). Dikonfirmasi oleh peserta sebelum pengerjaan.
+- **Alasan:** mengubah format endpoint yang ada akan merusak test yang ada dan kontrak dengan gateway bank. Rate limiter dari pedoman internal juga tidak dikerjakan karena tidak diminta soal dan fondasinya tidak ada di repo.
+
+### D3 — Pembayaran ditaruh di paket baru `internal/pembayaran`
+
+- **Masalah:** AGENTS.md meminta satu paket per domain. Endpoint bayar butuh logika insentif, sedangkan `insentif` sudah meng-import `tagihan` (untuk denda dan model). Menaruh bayar di `tagihan` menimbulkan import cycle.
+- **Opsi:** (a) bayar di `tagihan` dengan memindahkan logika bersama; (b) paket baru `pembayaran` yang meng-import keduanya.
+- **Keputusan:** (b). Arah dependensi: `pembayaran → insentif → tagihan`.
+- **Alasan:** pembayaran memang domain tersendiri (tabel, aturan, dan kode error sendiri), dan tidak perlu refactor besar. Route tetap `/tagihan/{kode_bayar}/bayar` sesuai soal.
+
+### D4 — Konkurensi: transaksi tunggal dengan urutan lock tetap
+
+- **Masalah:** kuota adalah batas keras dan ribuan request datang bersamaan, sedangkan "cek kuota lalu insert" tanpa lock memungkinkan semua request melihat sisa kuota yang sama. Hal yang sama berlaku untuk "satu WP satu kali" dan pembayaran ganda satu tagihan.
+- **Opsi:** (a) transaksi `SERIALIZABLE` dengan retry; (b) kolom counter kuota yang di-update atomik; (c) lock baris pesimistik dengan urutan tetap.
+- **Keputusan:** (c). Urutan: advisory lock per `Idempotency-Key` → `tagihan FOR UPDATE` → `program_insentif FOR UPDATE`. Pemakaian dihitung dari tabel `pembayaran` di dalam lock. Indeks unik `(npwpd, kode_insentif)` dan `UNIQUE(kode_bayar)` menjadi pengaman terakhir.
+- **Alasan:** paling sederhana dan mudah dibuktikan benar; urutan tetap mencegah deadlock; tidak butuh retry. Test concurrency membuktikannya: tanpa `FOR UPDATE` pada program, 12 dari 12 request lolos pada kuota 3.
+- **Risiko:** semua pembayaran yang memakai program yang sama berjalan serial. Transaksinya pendek, tetapi untuk puluhan ribu pembayaran per detik pada satu program perlu counter terpecah (shard). Perlu dikonfirmasi ke stakeholder berapa beban puncak sebenarnya.
+
+### D5 — Semantik idempotency
+
+- **Masalah:** requirements menyebut hanya response sukses disimpan, tetapi tidak merinci urutannya terhadap pengecekan lain, atau apa yang dimaksud "body yang sama".
+- **Keputusan:**
+  - Kunci idempotency ditulis di transaksi yang sama dengan pembayaran, jadi request gagal otomatis tidak tersimpan.
+  - Request diidentifikasi oleh sidik jari SHA-256 dari `kode_bayar`, `kode_insentif` (null berbeda dari kode), dan `jumlah_bayar`. Perbedaan salah satunya dengan key yang sama menghasilkan `IDEMPOTENCY_KEY_DIPAKAI`.
+  - Pencarian key dilakukan SEBELUM cek tagihan, supaya retry atas pembayaran yang sudah sukses tetap mengembalikan response yang sama walaupun tagihan sudah `LUNAS` (bukan `TAGIHAN_SUDAH_LUNAS`).
+  - Body response disimpan sebagai teks dan ditulis ulang apa adanya (`httpx.WriteRawJSON`), jadi status, body, dan `ntpd` identik byte per byte.
+  - Urutan validasi input: format `kode_bayar` di path → header `Idempotency-Key` → body.
+- **Alasan:** melindungi dari retry gateway tanpa menutup kemungkinan koreksi bila request pertama gagal. Pengecekan key lebih dulu menghindari 409 palsu pada retry sah.
+
+### D6 — Format dan sumber `ntpd`
+
+- **Masalah:** soal hanya memberi contoh `NTPD2509010000001` (NTPD + 6 digit tanggal + 7 digit urut) dan data 2024 memperlihatkan nomor urut yang tidak mulai dari 1 tiap hari.
+- **Keputusan:** `NTPD` + `yymmdd` (tanggal WIB) + nomor urut 7 digit dari satu sequence PostgreSQL global (`ntpd_seq`), dipadatkan dengan nol di kiri.
+- **Alasan:** sequence menjamin unik tanpa lock tambahan. Nomor boleh loncat bila transaksi di-rollback; yang dituntut hanya unik. Jika BPKD ingin urutan per hari tanpa celah, itu perlu keputusan stakeholder.
+
+### D7 — Validasi tidak memesan kuota
+
+- **Masalah:** `POST /insentif/validasi` read-only, sehingga hasilnya bisa lulus tetapi pembayaran sesudahnya tetap gagal `KUOTA_HABIS` atau `INSENTIF_SUDAH_DIPAKAI` bila ada pembayaran lain yang masuk di antaranya.
+- **Keputusan:** validasi hanya melaporkan keadaan saat itu; keputusan final selalu ada di endpoint bayar di bawah lock. Kuota dihitung dari jumlah baris `pembayaran` yang memakai program; `kuota = 0` berarti selalu habis.
+- **Alasan:** requirements menyatakan validasi tidak boleh mengubah data apa pun.
+
+### D8 — Aturan potongan dan pembulatan
+
+- **Keputusan:** persen dibulatkan ke bawah ke Rupiah penuh, dihitung sebagai `pokok/100*nilai + (pokok%100)*nilai/100` agar sama dengan `pokok*nilai/100` tanpa overflow `int64` dan tanpa `float`. Potongan dibatasi `min(hitungan, Rp500.000, maks_potongan bila ada, pokok)`. Denda tetap dihitung dari pokok penuh sebelum potongan (fungsi `HitungDenda` yang sudah ada tidak diubah).
+- **Alasan:** requirements §4 aturan 1-3 dan 7; AGENTS.md melarang `float64` untuk uang.
+
+### D9 — Data `riwayat_pembayaran_2024` tidak diimpor
+
+- **Masalah:** sample-data memuat riwayat 2024 dengan kode `PBB2024` (program yang tidak ada di tabel `program_insentif`). `P0000001` tercatat memakai `PBB2024` dua kali, yang bertentangan dengan "satu kali per program" bila itu program yang sama. Timestamp UTC `2024-08-31T17:20:31Z` sebenarnya sudah 1 September 2024 di WIB.
+- **Keputusan:** tidak diimpor dan tidak dipakai untuk menghitung kuota atau pemakaian WP. Aturan "satu kali" hanya berlaku di antara pembayaran yang tercatat lewat endpoint ini.
+- **Alasan:** program 2024 sudah berakhir dan bukan bagian tugas. Perlu dikonfirmasi ke stakeholder apakah riwayat sistem lama harus dibawa dan bagaimana menyelesaikan pemakaian ganda `P0000001`.
+
+### D10 — Detail validasi input
+
+- **Keputusan:** `kode_insentif` boleh tidak ada atau `null` di endpoint bayar (tanpa insentif); string kosong atau berformat salah adalah `VALIDASI_GAGAL`. Format kode: huruf, angka, `-`, `_`, maksimal 32 karakter; kode yang formatnya benar tetapi tidak ada adalah 404. `jumlah_bayar` wajib, bilangan bulat, dan tidak negatif; `0` diizinkan karena potongan boleh sama dengan pokok sehingga total bisa 0. Field tak dikenal ditolak (perilaku `DecodeJSON` yang sudah ada). `dibayar_pada` dipotong ke detik dalam offset WIB.
+- **Alasan:** requirements §7 hanya menyebut "format kode bayar, field wajib, tipe salah" sebagai `VALIDASI_GAGAL`; sisanya mengikuti pola kode yang ada.
