@@ -13,7 +13,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 178e832 | test(insentif): uji batas inklusif masa berlaku program | D1 |
 | 6b6e7b2 | feat(insentif): tambah perhitungan potongan dan evaluasi aturan program | D8 |
 | 3b7cce3 | test(insentif): uji potongan dan urutan pengecekan program | D8 |
-| caeecf7 | feat(db): tambah tabel pembayaran dan idempotency_key | D4, D5, D6 |
+| caeecf7 | feat(db): tambah tabel pembayaran dan idempotency_key | D4, D5, D6, D12 |
 | 8f8ac98 | feat(tagihan): tambah error sudah lunas dan lock baris tagihan | D4 |
 | 35952ed | feat(insentif): tambah endpoint POST /insentif/validasi | D7, D10 |
 | 9a50bf1 | test(insentif): uji endpoint validasi insentif | D7 |
@@ -24,6 +24,7 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
 | 56d5754 | test(pembayaran): uji concurrency kuota, WP, dan pembayaran ganda | D4 |
 | 5cc8d53 | fix(pembayaran): cegah ntpd terpotong setelah urutan 7 digit | D6 |
 | 060ab9c | test(pembayaran): uji ntpd tetap unik melewati urutan 7 digit | D6 |
+| 46c25fd | chore(db): lengkapi seed dengan pembayaran dan idempotency_key | D12 |
 
 ## Template
 
@@ -127,3 +128,21 @@ Commit kode dan test beserta keputusan yang terkait (commit `docs` tidak dicatat
   - **500 `INTERNAL_ERROR`** muncul untuk kegagalan tak terduga (mis. database mati); pesannya tidak membocorkan detail internal.
   - **404 untuk route yang tidak ada dan 405 untuk method yang salah** masih memakai jawaban bawaan `net/http` (teks biasa, 405 menyertakan header `Allow`), bukan format `{"error":{...}}`, karena requirements tidak memberi kode untuk kasus ini. Bisa diseragamkan bila stakeholder menyetujui kode barunya.
 - **Alasan:** pembagian ini membuat klien (gateway bank) tahu tindakan yang tepat tanpa membaca pesan: 400 perbaiki request, 404 periksa rujukan, 409 data sudah berubah sehingga jangan diulang buta, 422 aturan bisnis tidak terpenuhi, 500 aman di-retry dengan `Idempotency-Key` yang sama.
+
+### D12 — Mengapa perlu tabel `pembayaran`, `idempotency_key`, dan sequence `ntpd_seq`
+
+- **Masalah:** skema bawaan hanya punya `tagihan` dan `program_insentif`. Endpoint bayar harus mencatat pembayaran, menjaga kuota dan "satu WP satu kali", memberi `ntpd` unik, dan mengembalikan response yang sama untuk retry. Semua itu butuh tempat menyimpan data. AGENTS.md melarang mengubah kolom tabel yang sudah ada, tetapi mengizinkan tabel baru lewat migrasi baru.
+- **Opsi dan keputusan per objek** (semuanya di `migrations/002_pembayaran.sql`):
+  - **`pembayaran`** — satu baris per pembayaran sukses, sekaligus bukti bayar (`ntpd`, pokok, potongan, denda, total, waktu).
+    - *Kenapa perlu:* `tagihan.status = LUNAS` tidak mencatat berapa yang dibayar, kapan, atau insentif apa yang dipakai. Kuota dan "satu WP satu kali" hanya bisa dijawab dari catatan pembayaran, bukan dari status tagihan.
+    - *Kenapa bukan kolom tambahan di `tagihan` atau counter di `program_insentif`:* mengubah tabel bawaan dilarang, dan counter bisa tidak sinkron dengan kenyataan. Dengan `pembayaran` sebagai satu-satunya sumber kebenaran, kuota selalu dihitung dari data nyata (lihat D4).
+    - *Pengaman di database:* `UNIQUE(kode_bayar)` (satu tagihan satu pembayaran), indeks unik parsial `(npwpd, kode_insentif)` (satu WP satu kali per program), dan `CHECK total = pokok - potongan + denda`. Jika kode aplikasi suatu saat keliru, database tetap menolak data yang salah.
+  - **`idempotency_key`** — menyimpan status dan body response sukses beserta sidik jari request.
+    - *Kenapa perlu:* gateway bank mengulang request saat timeout dan requirements menuntut response identik, termasuk `ntpd` yang sama. Response harus disimpan persis seperti aslinya, tidak bisa dihitung ulang.
+    - *Kenapa tabel di database, bukan cache memori atau Redis:* ditulis dalam transaksi yang sama dengan pembayaran, sehingga keduanya berhasil atau gagal bersama (requirements: hanya response sukses disimpan). Tetap berlaku setelah server restart dan bila ada lebih dari satu instance, serta tidak menambah dependency (dilarang tanpa alasan).
+  - **`ntpd_seq`** — sequence PostgreSQL untuk bagian urut `ntpd`.
+    - *Kenapa perlu:* `ntpd` harus unik per pembayaran. Sequence menjamin itu tanpa lock tambahan, sedangkan membuat nomor di aplikasi (mis. `max()+1`) bisa kembar saat request bersamaan. Detail format ada di D6.
+- **Seed (`scripts/seed.sql`):** ditambah satu pembayaran contoh dan satu kunci idempotency untuk tagihan `3171000000000006`.
+  - *Kenapa:* tagihan itu bawaan soal berstatus `LUNAS` tanpa baris pembayaran, yaitu data tidak konsisten. Dengan seed ini setiap tagihan `LUNAS` punya bukti bayar, dan replay idempotency bisa dicoba langsung (key `seed-bayar-0006`).
+  - *Batasan:* nilainya data contoh, bukan transaksi nyata. Riwayat 2024 tetap tidak di-seed (D9).
+- **Yang sengaja tidak dibuat:** tabel counter kuota (D4), tabel riwayat 2024 (D9), dan tabel log atau audit karena tidak diminta requirements.
